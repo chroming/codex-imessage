@@ -1,0 +1,24 @@
+{
+  "imessage": {
+    "cliPath": "imsg",
+    "dbPath": "/Users/your-user/Library/Messages/chat.db"
+  },
+  "service": {
+    "statePath": "/Users/your-user/.codex-imessage/state.json"
+  },
+  "codex": {
+    "bin": "codex",
+    "cwd": "/Users/your-user/path/to/your/project",
+    "args": []
+  },
+  "reply": {
+    "defaultMode": "final",
+    "defaultStreamChunkChars": 100,
+    "maxMessageChars": 4000,
+    "sendStartNotice": true,
+    "longRunNoticeSeconds": 10
+  },
+  "logging": {
+    "level": "info"
+  }
+}
