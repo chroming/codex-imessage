@@ -141,12 +141,14 @@ Responsibilities:
 - extract the returned session/thread id from JSON events
 - continue a prior session using `codex exec resume <session_id> <prompt> --json`
 - translate Codex event streams into reply chunks and final status
+- spawn Codex processes with the desired working directory via the process `cwd`, not by relying on a resume-specific CLI flag
 
 Observed Codex CLI behavior used by this design:
 
 - new runs emit `{"type":"thread.started","thread_id":"..."}`
 - non-interactive runs emit JSONL event records when `--json` is enabled
 - completed assistant messages are available as `item.completed` records with an `agent_message`
+- human-readable diagnostics may still appear on `stderr`; only `stdout` should be treated as the machine-readable event channel
 
 ## Chat Identity Model
 
@@ -250,7 +252,7 @@ Behavior:
 1. inbound ordinary text arrives
 2. router resolves existing binding
 3. worker enqueues follow-up work
-4. worker launches `codex exec resume <session_id> <prompt> --json`
+4. worker launches `codex exec resume <session_id> <prompt> --json` with the child process `cwd` set from the binding
 5. runner streams or buffers output according to chat settings
 6. worker marks the run complete and advances the queue
 
@@ -308,6 +310,12 @@ Event handling rules for v1:
 
 This intentionally optimizes for clean iMessage replies instead of mirroring the full Codex transcript format.
 
+Transport notes:
+
+- parse JSON events from `stdout` only
+- treat `stderr` as diagnostics, not as part of the event stream
+- tolerate malformed or non-JSON `stderr` lines without failing the run parser
+
 ## Configuration Model
 
 V1 uses a single local config file, for example `config/config.json` or `config/config.toml`. Exact file format is an implementation choice, but the schema must cover:
@@ -329,6 +337,7 @@ Recommended v1 behavior:
 
 - keep config explicit and small
 - fail fast at startup when required paths are missing
+- run startup preflight checks for `imsg` availability, configured `dbPath`, `codex` availability, and configured `cwd`
 
 ## Process And Failure Handling
 
