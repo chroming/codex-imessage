@@ -41,6 +41,13 @@ export class SessionStore {
     await this.flush();
   }
 
+  async delete(chatKey: string): Promise<void> {
+    const nextChats = { ...this.state.chats };
+    delete nextChats[chatKey];
+    this.state = { chats: nextChats };
+    await this.flush();
+  }
+
   private async flush(): Promise<void> {
     await mkdir(dirname(this.options.statePath), { recursive: true });
     await writeFile(`${this.options.statePath}.tmp`, JSON.stringify(this.state, null, 2));
