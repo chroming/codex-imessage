@@ -31,6 +31,8 @@ export class IMessageRpcClient {
   private reader: Interface | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, PendingRequest>();
+  private readonly closed: Promise<void>;
+  private closedResolve: (() => void) | null = null;
 
   constructor(
     private readonly options: {
@@ -39,7 +41,11 @@ export class IMessageRpcClient {
       spawn?: SpawnFn;
       onNotification?: (message: { method: string; params?: unknown }) => void;
     },
-  ) {}
+  ) {
+    this.closed = new Promise((resolve) => {
+      this.closedResolve = resolve;
+    });
+  }
 
   async start(): Promise<void> {
     if (this.child) {
@@ -53,8 +59,29 @@ export class IMessageRpcClient {
     this.child = spawn(this.options.cliPath, args, { stdio: ["pipe", "pipe", "pipe"] });
     this.reader = createInterface({ input: this.child.stdout });
     this.reader.on("line", (line) => this.handleLine(line.trim()));
-    this.child.on("error", (error) => this.rejectAll(error));
-    this.child.on("close", () => this.rejectAll(new Error("imessage rpc closed")));
+    this.child.on("error", (error) => {
+      this.rejectAll(error);
+      this.closedResolve?.();
+    });
+    this.child.on("close", () => {
+      this.rejectAll(new Error("imessage rpc closed"));
+      this.closedResolve?.();
+    });
+  }
+
+  async stop(): Promise<void> {
+    if (!this.child) {
+      return;
+    }
+    this.reader?.close();
+    this.reader = null;
+    this.child.stdin.end();
+    this.child = null;
+    await this.closed;
+  }
+
+  async waitForClose(): Promise<void> {
+    await this.closed;
   }
 
   async request<T>(method: string, params: Record<string, unknown>): Promise<T> {

@@ -8,6 +8,7 @@ describe("createBridgeRuntime", () => {
 
     const client = {
       start: vi.fn().mockResolvedValue(undefined),
+      request: vi.fn().mockResolvedValue({ subscription: 1 }),
     };
 
     const runtime = createBridgeRuntime({
@@ -49,6 +50,7 @@ describe("createBridgeRuntime", () => {
     });
 
     expect(client.start).toHaveBeenCalledOnce();
+    expect(client.request).toHaveBeenCalledWith("watch.subscribe", { attachments: false });
     expect(handleInbound).toHaveBeenCalledWith({
       chat: { chatKey: "chat_id:42", chatId: 42, chatGuid: undefined, chatIdentifier: undefined },
       sender: "+15551234567",
@@ -62,5 +64,44 @@ describe("formatCliUsage", () => {
   it("prints a stable help message", () => {
     expect(formatCliUsage()).toContain("codex-imessage");
     expect(formatCliUsage()).toContain("--config");
+  });
+});
+
+describe("createBridgeRuntime subscriptions", () => {
+  it("subscribes to imessage watch notifications on startup", async () => {
+    const client = {
+      start: vi.fn().mockResolvedValue(undefined),
+      request: vi.fn().mockResolvedValue({ subscription: 7 }),
+    };
+
+    const runtime = createBridgeRuntime({
+      config: {
+        imessage: { cliPath: "imsg", dbPath: "/tmp/chat.db" },
+        service: { statePath: "/tmp/state.json" },
+        codex: { bin: "codex", cwd: "/tmp/project", args: [] },
+        reply: {
+          defaultMode: "final",
+          defaultStreamChunkChars: 100,
+          maxMessageChars: 4000,
+          sendStartNotice: true,
+          longRunNoticeSeconds: 10,
+        },
+        logging: { level: "info" },
+      },
+      store: {
+        load: vi.fn().mockResolvedValue(undefined),
+        get: vi.fn(),
+        upsert: vi.fn(),
+        delete: vi.fn(),
+      },
+      clientFactory: vi.fn(() => client),
+      sendText: vi.fn(),
+      runCodexNew: vi.fn(),
+      runCodexResume: vi.fn(),
+    });
+
+    await runtime.start();
+
+    expect(client.request).toHaveBeenCalledWith("watch.subscribe", { attachments: false });
   });
 });

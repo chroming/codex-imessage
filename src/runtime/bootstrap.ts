@@ -32,7 +32,12 @@ export function createBridgeRuntime(params: {
     cliPath: string;
     dbPath: string;
     onNotification: (message: { method: string; params?: unknown }) => void;
-  }) => { start(): Promise<void> };
+  }) => {
+    start(): Promise<void>;
+    request(method: string, params: Record<string, unknown>): Promise<unknown>;
+    stop?(): Promise<void>;
+    waitForClose?(): Promise<void>;
+  };
   sendText?: (target: string, text: string) => Promise<void>;
   runCodexNew?: (params: { prompt: string; cwd: string }) => Promise<{
     threadId?: string;
@@ -133,6 +138,9 @@ export function createBridgeRuntime(params: {
     async start(): Promise<void> {
       await store.load();
       await client.start();
+      await client.request("watch.subscribe", {
+        attachments: false,
+      });
     },
   };
 }
