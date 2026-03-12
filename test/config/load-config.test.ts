@@ -6,7 +6,7 @@ describe("loadConfig", () => {
     const config = await loadConfig({
       path: "test/fixtures/config/minimal.json",
       exists: async () => true,
-      which: async (bin) => `/usr/local/bin/${bin}`,
+      which: async (bin: string) => `/usr/local/bin/${bin}`,
     });
 
     expect(config.codex.bin).toBe("codex");

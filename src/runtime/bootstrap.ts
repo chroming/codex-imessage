@@ -3,7 +3,7 @@ import type { AppConfig } from "../config/types";
 import { IMessageRpcClient } from "../imessage/client";
 import { parseNotification } from "../imessage/notification";
 import { sendTextIMessage } from "../imessage/send";
-import { runCodexNew, runCodexResume } from "../codex/runner";
+import { runCodexNew as executeCodexNew, runCodexResume as executeCodexResume } from "../codex/runner";
 import { createService } from "./service";
 import { SessionStore } from "../sessions/store";
 
@@ -34,40 +34,60 @@ export function createBridgeRuntime(params: {
     onNotification: (message: { method: string; params?: unknown }) => void;
   }) => { start(): Promise<void> };
   sendText?: (target: string, text: string) => Promise<void>;
-  runCodexNew?: typeof runCodexNew;
-  runCodexResume?: typeof runCodexResume;
+  runCodexNew?: (params: { prompt: string; cwd: string }) => Promise<{
+    threadId?: string;
+    visibleText: string;
+  }>;
+  runCodexResume?: (params: {
+    sessionId: string;
+    prompt: string;
+    cwd: string;
+  }) => Promise<{
+    threadId?: string;
+    visibleText: string;
+  }>;
 }) {
+  type CodexNewInput = { prompt: string; cwd: string };
+  type CodexResumeInput = { sessionId: string; prompt: string; cwd: string };
+  type ServiceLike = ReturnType<typeof createService>;
+
   const store =
     params.store ??
     new SessionStore({
       statePath: params.config.service.statePath,
     });
 
-  let service = params.serviceFactory?.({
+  const runCodexNew =
+    params.runCodexNew ??
+    (async ({ prompt, cwd }: CodexNewInput) =>
+      await executeCodexNew({
+        prompt,
+        cwd,
+        codexBin: params.config.codex.bin,
+        extraArgs: params.config.codex.args,
+      }));
+
+  const runCodexResume =
+    params.runCodexResume ??
+    (async ({ sessionId, prompt, cwd }: CodexResumeInput) =>
+      await executeCodexResume({
+        sessionId,
+        prompt,
+        cwd,
+        codexBin: params.config.codex.bin,
+        extraArgs: params.config.codex.args,
+      }));
+
+  let service: ServiceLike | undefined;
+
+  service = params.serviceFactory?.({
     sendText:
       params.sendText ??
       (async (_target: string, _text: string) => {
         return;
       }),
-    runCodexNew:
-      params.runCodexNew ??
-      (async ({ prompt, cwd }) =>
-        await runCodexNew({
-          prompt,
-          cwd,
-          codexBin: params.config.codex.bin,
-          extraArgs: params.config.codex.args,
-        })),
-    runCodexResume:
-      params.runCodexResume ??
-      (async ({ sessionId, prompt, cwd }) =>
-        await runCodexResume({
-          sessionId,
-          prompt,
-          cwd,
-          codexBin: params.config.codex.bin,
-          extraArgs: params.config.codex.args,
-        })),
+    runCodexNew,
+    runCodexResume,
     store: store as never,
     defaults: {
       cwd: params.config.codex.cwd,
@@ -83,8 +103,8 @@ export function createBridgeRuntime(params: {
       if (message.method !== "message") {
         return;
       }
-      const parsed = parseNotification((message.params ?? {}) as { message?: unknown });
-      if (!parsed || parsed.isFromMe) {
+      const parsed = parseNotification((message.params ?? {}) as never);
+      if (!parsed || parsed.isFromMe || !service) {
         return;
       }
       void service.handleInbound(parsed);
@@ -98,25 +118,8 @@ export function createBridgeRuntime(params: {
         (async (target: string, text: string) => {
           await sendTextIMessage(client as never, target, text);
         }),
-      runCodexNew:
-        params.runCodexNew ??
-        (async ({ prompt, cwd }) =>
-          await runCodexNew({
-            prompt,
-            cwd,
-            codexBin: params.config.codex.bin,
-            extraArgs: params.config.codex.args,
-          })),
-      runCodexResume:
-        params.runCodexResume ??
-        (async ({ sessionId, prompt, cwd }) =>
-          await runCodexResume({
-            sessionId,
-            prompt,
-            cwd,
-            codexBin: params.config.codex.bin,
-            extraArgs: params.config.codex.args,
-          })),
+      runCodexNew,
+      runCodexResume,
       store: store as never,
       defaults: {
         cwd: params.config.codex.cwd,
