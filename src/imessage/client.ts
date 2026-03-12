@@ -1,0 +1,96 @@
+import { spawn as nodeSpawn } from "node:child_process";
+import { createInterface, type Interface } from "node:readline";
+
+type SpawnedProcess = {
+  stdout: NodeJS.ReadableStream;
+  stderr: NodeJS.ReadableStream;
+  stdin: NodeJS.WritableStream;
+  on(event: "close", listener: (code: number | null) => void): unknown;
+  on(event: "error", listener: (error: Error) => void): unknown;
+};
+
+type SpawnFn = (
+  command: string,
+  args: string[],
+  options: { stdio: ["pipe", "pipe", "pipe"] },
+) => SpawnedProcess;
+
+type PendingRequest = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+};
+
+type JsonRpcMessage = {
+  id?: number | null;
+  result?: unknown;
+  error?: { message?: string };
+};
+
+export class IMessageRpcClient {
+  private child: SpawnedProcess | null = null;
+  private reader: Interface | null = null;
+  private nextId = 1;
+  private readonly pending = new Map<number, PendingRequest>();
+
+  constructor(
+    private readonly options: {
+      cliPath: string;
+      dbPath?: string;
+      spawn?: SpawnFn;
+    },
+  ) {}
+
+  async start(): Promise<void> {
+    if (this.child) {
+      return;
+    }
+    const spawn = this.options.spawn ?? nodeSpawn;
+    const args = ["rpc"];
+    if (this.options.dbPath) {
+      args.push("--db", this.options.dbPath);
+    }
+    this.child = spawn(this.options.cliPath, args, { stdio: ["pipe", "pipe", "pipe"] });
+    this.reader = createInterface({ input: this.child.stdout });
+    this.reader.on("line", (line) => this.handleLine(line.trim()));
+    this.child.on("error", (error) => this.rejectAll(error));
+    this.child.on("close", () => this.rejectAll(new Error("imessage rpc closed")));
+  }
+
+  async request<T>(method: string, params: Record<string, unknown>): Promise<T> {
+    if (!this.child) {
+      throw new Error("imessage rpc not started");
+    }
+    const id = this.nextId++;
+    this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    return await new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+    });
+  }
+
+  private handleLine(line: string): void {
+    if (!line) {
+      return;
+    }
+    const parsed = JSON.parse(line) as JsonRpcMessage;
+    if (typeof parsed.id !== "number") {
+      return;
+    }
+    const pending = this.pending.get(parsed.id);
+    if (!pending) {
+      return;
+    }
+    this.pending.delete(parsed.id);
+    if (parsed.error?.message) {
+      pending.reject(new Error(parsed.error.message));
+      return;
+    }
+    pending.resolve(parsed.result);
+  }
+
+  private rejectAll(error: Error): void {
+    for (const pending of this.pending.values()) {
+      pending.reject(error);
+    }
+    this.pending.clear();
+  }
+}
