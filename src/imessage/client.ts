@@ -37,6 +37,7 @@ export class IMessageRpcClient {
       cliPath: string;
       dbPath?: string;
       spawn?: SpawnFn;
+      onNotification?: (message: { method: string; params?: unknown }) => void;
     },
   ) {}
 
@@ -72,6 +73,13 @@ export class IMessageRpcClient {
       return;
     }
     const parsed = JSON.parse(line) as JsonRpcMessage;
+    if (typeof (parsed as { method?: unknown }).method === "string" && parsed.id == null) {
+      this.options.onNotification?.({
+        method: (parsed as { method: string }).method,
+        params: (parsed as { params?: unknown }).params,
+      });
+      return;
+    }
     if (typeof parsed.id !== "number") {
       return;
     }

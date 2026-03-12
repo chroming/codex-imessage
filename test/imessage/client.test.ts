@@ -25,4 +25,22 @@ describe("IMessageRpcClient", () => {
 
     await expect(request).resolves.toEqual({ messageId: "m1" });
   });
+
+  it("forwards rpc notifications to the provided callback", async () => {
+    const child = new FakeChildProcess();
+    const onNotification = vi.fn();
+    const client = new IMessageRpcClient({
+      spawn: vi.fn(() => child),
+      cliPath: "imsg",
+      onNotification,
+    });
+
+    await client.start();
+    child.emitStdoutLine("{\"method\":\"message\",\"params\":{\"message\":{\"chat_id\":42}}}");
+
+    expect(onNotification).toHaveBeenCalledWith({
+      method: "message",
+      params: { message: { chat_id: 42 } },
+    });
+  });
 });

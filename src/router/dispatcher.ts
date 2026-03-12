@@ -1,4 +1,5 @@
 import { parseCommand } from "./commands";
+import { chunkReply } from "./replies";
 import { ChatQueueManager } from "../sessions/queue";
 import type { ParsedInboundMessage } from "../imessage/types";
 import type { ChatBinding, ReplyMode } from "../sessions/types";
@@ -30,6 +31,19 @@ type DispatcherDeps = {
 
 function nowIso(): string {
   return new Date().toISOString();
+}
+
+async function sendVisibleReply(
+  deps: DispatcherDeps,
+  binding: ChatBinding,
+  chatKey: string,
+  text: string,
+): Promise<void> {
+  const chunks =
+    binding.replyMode === "stream" ? chunkReply(text, binding.streamChunkChars) : [text];
+  for (const chunk of chunks) {
+    await deps.sendText(chatKey, chunk);
+  }
 }
 
 async function handleCommand(message: ParsedInboundMessage, deps: DispatcherDeps): Promise<void> {
@@ -103,7 +117,15 @@ async function handleCommand(message: ParsedInboundMessage, deps: DispatcherDeps
         lastRunStatus: "succeeded",
         lastRunFinishedAt: nowIso(),
       });
-      await deps.sendText(chatKey, result.visibleText);
+      await sendVisibleReply(
+        deps,
+        {
+          ...provisional,
+          codexSessionId: result.threadId,
+        },
+        chatKey,
+        result.visibleText,
+      );
     });
     return;
   }
@@ -125,7 +147,7 @@ async function handleCommand(message: ParsedInboundMessage, deps: DispatcherDeps
       lastRunStatus: "succeeded",
       lastRunFinishedAt: nowIso(),
     });
-    await deps.sendText(chatKey, result.visibleText);
+    await sendVisibleReply(deps, binding, chatKey, result.visibleText);
   });
 }
 

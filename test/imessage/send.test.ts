@@ -11,4 +11,13 @@ describe("sendTextIMessage", () => {
     expect(request).toHaveBeenCalledWith("send", { text: "hello", to: "+15551234567" });
     expect(result).toEqual({ messageId: "m1" });
   });
+
+  it("maps chat_id targets to the imessage rpc payload shape", async () => {
+    const request = vi.fn().mockResolvedValue({ messageId: "m2" });
+    const client = { request } as const;
+
+    await sendTextIMessage(client, "chat_id:42", "hello");
+
+    expect(request).toHaveBeenCalledWith("send", { text: "hello", chat_id: 42 });
+  });
 });

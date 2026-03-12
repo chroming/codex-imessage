@@ -54,4 +54,31 @@ describe("service runtime", () => {
     expect(runCodexResume).toHaveBeenCalledOnce();
     expect(sendText).toHaveBeenCalled();
   });
+
+  it("streams reply text in chunks when the chat mode is stream", async () => {
+    const sendText = vi.fn();
+    const runCodexNew = vi.fn().mockResolvedValue({ threadId: "thread-1", visibleText: "abcdef" });
+    const runCodexResume = vi.fn();
+
+    const service = createService({
+      sendText,
+      runCodexNew,
+      runCodexResume,
+      store: inMemoryStore(),
+      defaults: {
+        cwd: "/tmp/project",
+        replyMode: "stream",
+        streamChunkChars: 2,
+      },
+    });
+
+    await service.handleInbound(inbound("chat_id:42", "new build feature"));
+
+    expect(sendText.mock.calls.map((call) => call[1])).toEqual([
+      "starting new session",
+      "ab",
+      "cd",
+      "ef",
+    ]);
+  });
 });
