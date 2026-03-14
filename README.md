@@ -2,6 +2,8 @@
 
 Local macOS bridge that connects iMessage to the local `codex` CLI.
 
+`codex-imessage` is intended for local, self-hosted use on a Mac that already has access to Messages.app and the Codex CLI.
+
 ## What it does
 
 - receives inbound iMessage messages through `imsg rpc`
@@ -28,6 +30,12 @@ The process context running this service must already have:
 
 - Full Disk Access for Messages database access
 - Automation permission to control Messages.app
+
+## Privacy And Safety
+
+- This project reads from the local Messages database and can send replies through Messages.app.
+- Use a dedicated local config file and do not commit `config/config.json`.
+- Avoid sharing real chat data, local database paths, or Codex transcripts in issues and pull requests.
 
 ## Install
 
@@ -65,6 +73,14 @@ Help:
 
 ```bash
 node --import tsx src/index.ts --help
+```
+
+## Development
+
+Run the test suite:
+
+```bash
+npm test
 ```
 
 ## Chat commands
@@ -114,3 +130,11 @@ Show or hide thinking output for the current chat:
 - per-chat work is serialized through an in-process queue
 - reply chunking only affects outbound iMessage delivery
 - thinking output is hidden by default and can be enabled per chat
+
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for development and pull request guidance.
+
+## Security
+
+See [SECURITY.md](./SECURITY.md) for responsible disclosure guidance.
