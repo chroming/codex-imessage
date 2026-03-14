@@ -6,6 +6,7 @@ export type ChatBinding = {
   cwd: string;
   replyMode: ReplyMode;
   streamChunkChars: number;
+  includeThinking: boolean;
   createdAt: string;
   updatedAt: string;
   lastRunStatus?: "idle" | "running" | "succeeded" | "failed";

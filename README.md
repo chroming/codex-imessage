@@ -7,12 +7,14 @@ Local macOS bridge that connects iMessage to the local `codex` CLI.
 - receives inbound iMessage messages through `imsg rpc`
 - maps each chat to a Codex session
 - supports explicit session commands:
-  - `new <prompt>`
-  - `reset`
-  - `status`
-  - `mode stream`
-  - `mode final`
-  - `chunk <n>`
+  - `/new <prompt>`
+  - `/reset`
+  - `/status`
+  - `/mode stream`
+  - `/mode final`
+  - `/chunk <n>`
+  - `/thinking on`
+  - `/thinking off`
 - sends the Codex result back over iMessage
 
 ## Requirements
@@ -70,7 +72,7 @@ node --import tsx src/index.ts --help
 Start a new Codex session:
 
 ```text
-new fix the failing tests in this repo
+/new fix the failing tests in this repo
 ```
 
 Continue the current session:
@@ -82,20 +84,27 @@ add coverage for the parser too
 Reset the current chat binding:
 
 ```text
-reset
+/reset
 ```
 
 Switch to streaming replies:
 
 ```text
-mode stream
-chunk 120
+/mode stream
+/chunk 120
 ```
 
 Switch back to final-only replies:
 
 ```text
-mode final
+/mode final
+```
+
+Show or hide thinking output for the current chat:
+
+```text
+/thinking on
+/thinking off
 ```
 
 ## Notes
@@ -104,3 +113,4 @@ mode final
 - a `reset` clears the local binding but does not delete Codex history
 - per-chat work is serialized through an in-process queue
 - reply chunking only affects outbound iMessage delivery
+- thinking output is hidden by default and can be enabled per chat

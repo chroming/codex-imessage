@@ -14,10 +14,12 @@ type DispatcherDeps = {
   sendText: (target: string, text: string) => Promise<void> | void;
   runCodexNew: (params: { prompt: string; cwd: string }) => Promise<{
     threadId?: string;
+    thinkingText?: string;
     visibleText: string;
   }>;
   runCodexResume: (params: { sessionId: string; prompt: string; cwd: string }) => Promise<{
     threadId?: string;
+    thinkingText?: string;
     visibleText: string;
   }>;
   store: StoreLike;
@@ -33,12 +35,33 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-async function sendVisibleReply(
+function createBinding(
+  chatKey: string,
+  deps: DispatcherDeps,
+  existing?: ChatBinding,
+): ChatBinding {
+  const timestamp = nowIso();
+  return {
+    chatKey,
+    cwd: existing?.cwd ?? deps.defaults.cwd,
+    replyMode: existing?.replyMode ?? deps.defaults.replyMode,
+    streamChunkChars: existing?.streamChunkChars ?? deps.defaults.streamChunkChars,
+    includeThinking: existing?.includeThinking ?? false,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    lastRunStatus: "idle",
+  };
+}
+
+async function sendReplyText(
   deps: DispatcherDeps,
   binding: ChatBinding,
   chatKey: string,
   text: string,
 ): Promise<void> {
+  if (!text) {
+    return;
+  }
   const chunks =
     binding.replyMode === "stream" ? chunkReply(text, binding.streamChunkChars) : [text];
   for (const chunk of chunks) {
@@ -46,12 +69,60 @@ async function sendVisibleReply(
   }
 }
 
+async function sendCodexReply(
+  deps: DispatcherDeps,
+  binding: ChatBinding,
+  chatKey: string,
+  result: { thinkingText?: string; visibleText: string },
+): Promise<void> {
+  if (binding.includeThinking) {
+    await sendReplyText(deps, binding, chatKey, result.thinkingText ?? "");
+  }
+  await sendReplyText(deps, binding, chatKey, result.visibleText);
+}
+
+async function queueNewSessionRun(params: {
+  deps: DispatcherDeps;
+  chatKey: string;
+  prompt: string;
+  binding: ChatBinding;
+  announce: boolean;
+}): Promise<void> {
+  const { deps, chatKey, prompt, announce } = params;
+  const provisional = params.binding;
+  await deps.store.upsert(provisional);
+  if (announce) {
+    await deps.sendText(chatKey, "starting new session");
+  }
+  await deps.queue.enqueue(chatKey, async () => {
+    const result = await deps.runCodexNew({
+      prompt,
+      cwd: provisional.cwd,
+    });
+    const finishedAt = nowIso();
+    const nextBinding: ChatBinding = {
+      ...provisional,
+      codexSessionId: result.threadId,
+      updatedAt: finishedAt,
+      lastRunStatus: "succeeded",
+      lastRunFinishedAt: finishedAt,
+    };
+    await deps.store.upsert(nextBinding);
+    await sendCodexReply(deps, nextBinding, chatKey, result);
+  });
+}
+
 async function handleCommand(message: ParsedInboundMessage, deps: DispatcherDeps): Promise<void> {
   const command = parseCommand(message.text);
   const chatKey = message.chat.chatKey;
 
   if (command.kind === "reset") {
-    await deps.store.delete(chatKey);
+    const binding = deps.store.get(chatKey);
+    if (binding) {
+      await deps.store.upsert(createBinding(chatKey, deps, binding));
+    } else {
+      await deps.store.delete(chatKey);
+    }
     await deps.sendText(chatKey, "session reset");
     return;
   }
@@ -64,12 +135,8 @@ async function handleCommand(message: ParsedInboundMessage, deps: DispatcherDeps
 
   if (command.kind === "mode") {
     const binding = deps.store.get(chatKey);
-    if (!binding) {
-      await deps.sendText(chatKey, "current chat has no active session; send 'new <task>'");
-      return;
-    }
     await deps.store.upsert({
-      ...binding,
+      ...(binding ?? createBinding(chatKey, deps)),
       replyMode: command.mode,
       updatedAt: nowIso(),
     });
@@ -79,12 +146,8 @@ async function handleCommand(message: ParsedInboundMessage, deps: DispatcherDeps
 
   if (command.kind === "chunk") {
     const binding = deps.store.get(chatKey);
-    if (!binding) {
-      await deps.sendText(chatKey, "current chat has no active session; send 'new <task>'");
-      return;
-    }
     await deps.store.upsert({
-      ...binding,
+      ...(binding ?? createBinding(chatKey, deps)),
       streamChunkChars: command.value,
       updatedAt: nowIso(),
     });
@@ -92,47 +155,37 @@ async function handleCommand(message: ParsedInboundMessage, deps: DispatcherDeps
     return;
   }
 
+  if (command.kind === "thinking") {
+    const binding = deps.store.get(chatKey);
+    await deps.store.upsert({
+      ...(binding ?? createBinding(chatKey, deps)),
+      includeThinking: command.enabled,
+      updatedAt: nowIso(),
+    });
+    await deps.sendText(chatKey, `thinking output ${command.enabled ? "enabled" : "disabled"}`);
+    return;
+  }
+
   if (command.kind === "new") {
-    const createdAt = nowIso();
-    const provisional: ChatBinding = {
+    await queueNewSessionRun({
+      deps,
       chatKey,
-      cwd: deps.defaults.cwd,
-      replyMode: deps.defaults.replyMode,
-      streamChunkChars: deps.defaults.streamChunkChars,
-      createdAt,
-      updatedAt: createdAt,
-      lastRunStatus: "idle",
-    };
-    await deps.store.upsert(provisional);
-    await deps.sendText(chatKey, "starting new session");
-    await deps.queue.enqueue(chatKey, async () => {
-      const result = await deps.runCodexNew({
-        prompt: command.prompt,
-        cwd: provisional.cwd,
-      });
-      await deps.store.upsert({
-        ...provisional,
-        codexSessionId: result.threadId,
-        updatedAt: nowIso(),
-        lastRunStatus: "succeeded",
-        lastRunFinishedAt: nowIso(),
-      });
-      await sendVisibleReply(
-        deps,
-        {
-          ...provisional,
-          codexSessionId: result.threadId,
-        },
-        chatKey,
-        result.visibleText,
-      );
+      prompt: command.prompt,
+      binding: createBinding(chatKey, deps, deps.store.get(chatKey)),
+      announce: true,
     });
     return;
   }
 
   const binding = deps.store.get(chatKey);
   if (!binding?.codexSessionId) {
-    await deps.sendText(chatKey, "current chat has no active session; send 'new <task>'");
+    await queueNewSessionRun({
+      deps,
+      chatKey,
+      prompt: command.text,
+      binding: createBinding(chatKey, deps, binding),
+      announce: false,
+    });
     return;
   }
   await deps.queue.enqueue(chatKey, async () => {
@@ -147,7 +200,7 @@ async function handleCommand(message: ParsedInboundMessage, deps: DispatcherDeps
       lastRunStatus: "succeeded",
       lastRunFinishedAt: nowIso(),
     });
-    await sendVisibleReply(deps, binding, chatKey, result.visibleText);
+    await sendCodexReply(deps, binding, chatKey, result);
   });
 }
 

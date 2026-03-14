@@ -66,6 +66,7 @@ async function runCodexProcess(params: {
       }
       resolve({
         threadId: state.threadId,
+        thinkingText: state.thinkingText,
         visibleText: state.visibleText,
       });
     });

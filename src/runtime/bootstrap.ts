@@ -41,6 +41,7 @@ export function createBridgeRuntime(params: {
   sendText?: (target: string, text: string) => Promise<void>;
   runCodexNew?: (params: { prompt: string; cwd: string }) => Promise<{
     threadId?: string;
+    thinkingText?: string;
     visibleText: string;
   }>;
   runCodexResume?: (params: {
@@ -49,6 +50,7 @@ export function createBridgeRuntime(params: {
     cwd: string;
   }) => Promise<{
     threadId?: string;
+    thinkingText?: string;
     visibleText: string;
   }>;
 }) {

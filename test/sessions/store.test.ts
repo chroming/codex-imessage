@@ -24,6 +24,7 @@ describe("SessionStore", () => {
       cwd: "/tmp/project",
       replyMode: "stream",
       streamChunkChars: 120,
+      includeThinking: true,
       createdAt: "2026-03-13T00:00:00.000Z",
       updatedAt: "2026-03-13T00:00:00.000Z",
     });

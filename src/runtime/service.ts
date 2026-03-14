@@ -13,10 +13,12 @@ export function createService(params: {
   sendText: (target: string, text: string) => Promise<void> | void;
   runCodexNew: (params: { prompt: string; cwd: string }) => Promise<{
     threadId?: string;
+    thinkingText?: string;
     visibleText: string;
   }>;
   runCodexResume: (params: { sessionId: string; prompt: string; cwd: string }) => Promise<{
     threadId?: string;
+    thinkingText?: string;
     visibleText: string;
   }>;
   store: StoreLike;
